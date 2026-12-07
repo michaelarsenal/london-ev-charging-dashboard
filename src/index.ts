@@ -115,8 +115,42 @@ export default {
         ok: true,
         hasOcmKey: Boolean(env.OCM_API_KEY),
         hasTomTomKey: Boolean(env.TOMTOM_API_KEY),
+        hasKvState: Boolean(env.DASHBOARD_STATE),
         providers,
       });
+    }
+
+    if (path === "/api/state") {
+      const kv = env.DASHBOARD_STATE;
+      if (!kv) {
+        return jsonResponse({ lastSearch: null, recentLocations: [], tomtomDailyUsed: 0, tomtomDailyLimit: 2500 });
+      }
+      const todayKey = `tomtom:${new Date().toISOString().slice(0, 10)}`;
+
+      if (request.method === "DELETE") {
+        try {
+          const raw = await kv.get("user:state");
+          const parsed = raw ? JSON.parse(raw) : {};
+          await kv.put("user:state", JSON.stringify({ ...parsed, recentLocations: [] }));
+        } catch {}
+        return jsonResponse({ ok: true, recentLocations: [] });
+      }
+
+      if (request.method === "GET") {
+        const [stateRaw, dailyRaw] = await Promise.all([kv.get("user:state"), kv.get(todayKey)]);
+        let state = { lastSearch: null, recentLocations: [] as string[] };
+        try {
+          if (stateRaw) state = { ...state, ...JSON.parse(stateRaw) };
+        } catch {}
+        return jsonResponse({
+          lastSearch: state.lastSearch ?? null,
+          recentLocations: Array.isArray(state.recentLocations) ? state.recentLocations : [],
+          tomtomDailyUsed: Number(dailyRaw || "0") || 0,
+          tomtomDailyLimit: 2500,
+        });
+      }
+
+      return jsonResponse({ error: "Method not allowed" }, 405);
     }
 
     if (path === "/api/search") {
@@ -125,24 +159,31 @@ export default {
       const minKw = Number(url.searchParams.get("minKw") || "0");
       const connector = (url.searchParams.get("connector") || "").toLowerCase();
       const parkingFilter = url.searchParams.get("parkingFilter") || "free_and_conditional";
+      const saveParam = url.searchParams.get("save") !== "0";
 
       const latParam = url.searchParams.get("lat");
       const lonParam = url.searchParams.get("lon");
       const parsedLat = latParam !== null && latParam !== "" ? Number(latParam) : NaN;
       const parsedLon = lonParam !== null && lonParam !== "" ? Number(lonParam) : NaN;
+      const isCoordSearch = Number.isFinite(parsedLat) && Number.isFinite(parsedLon);
 
-      const geo =
-        Number.isFinite(parsedLat) && Number.isFinite(parsedLon)
-          ? {
-              lat: parsedLat,
-              lon: parsedLon,
-              label: `Map area (${parsedLat.toFixed(4)}, ${parsedLon.toFixed(4)})`,
-            }
-          : await geocodeLondonQuery(location);
+      let cfSubrequests = 0;
+
+      const geo = isCoordSearch
+        ? {
+            lat: parsedLat,
+            lon: parsedLon,
+            label: `Map area (${parsedLat.toFixed(4)}, ${parsedLon.toFixed(4)})`,
+          }
+        : await (async () => {
+            cfSubrequests += 1;
+            return geocodeLondonQuery(location);
+          })();
       if (!geo) {
         return jsonResponse({ error: `Could not locate "${location}" in London.` }, 404);
       }
 
+      cfSubrequests += 1 + (env.OCM_API_KEY ? 1 : 0) + 1; // overpass + ocm + chargy
       const [osmRes, ocmRes, chargyRes] = await Promise.allSettled([
         fetchOverpassChargers({ lat: geo.lat, lon: geo.lon, radiusKm }),
         env.OCM_API_KEY
@@ -167,7 +208,10 @@ export default {
         chargyStations
       ).sort((a, b) => a.distanceKm - b.distanceKm);
 
-      await enrichMissingAddresses(allStations);
+      if (allStations.some((s) => !s.address || s.address === PLACEHOLDER_ADDR)) {
+        cfSubrequests += 1;
+        await enrichMissingAddresses(allStations);
+      }
 
       const counts = {
         free_while_charging: 0,
@@ -192,14 +236,51 @@ export default {
         return true;
       });
 
+      let tomtomStats = { uncachedCalls: 0, rateLimited: false };
       if (env.TOMTOM_API_KEY && filtered.length > 0) {
-        await enrichWithTomTomAvailability({
+        tomtomStats = await enrichWithTomTomAvailability({
           apiKey: env.TOMTOM_API_KEY,
           stations: filtered,
           lat: geo.lat,
           lon: geo.lon,
           radiusKm,
         });
+        cfSubrequests += tomtomStats.uncachedCalls;
+      }
+
+      let tomtomDailyUsed = tomtomStats.uncachedCalls;
+      if (env.DASHBOARD_STATE) {
+        const kv = env.DASHBOARD_STATE;
+        const todayKey = `tomtom:${new Date().toISOString().slice(0, 10)}`;
+        try {
+          const prevRaw = await kv.get(todayKey);
+          const prev = Number(prevRaw || "0") || 0;
+          tomtomDailyUsed = prev + tomtomStats.uncachedCalls;
+          if (tomtomStats.uncachedCalls > 0) {
+            await kv.put(todayKey, String(tomtomDailyUsed), { expirationTtl: 172800 });
+          }
+        } catch {}
+
+        if (!isCoordSearch && saveParam && location.trim()) {
+          try {
+            const loc = location.trim();
+            const stateRaw = await kv.get("user:state");
+            const prevState = stateRaw ? JSON.parse(stateRaw) : {};
+            const prevHist = Array.isArray(prevState.recentLocations) ? prevState.recentLocations : [];
+            const nextHist = [
+              loc,
+              ...prevHist.filter((x: string) => typeof x === "string" && x.toLowerCase() !== loc.toLowerCase()),
+            ].slice(0, 10);
+            const lastSearch = {
+              location: loc,
+              radiusKm: String(radiusKm),
+              minKw: String(minKw),
+              connector: url.searchParams.get("connector") || "",
+              parkingFilter,
+            };
+            await kv.put("user:state", JSON.stringify({ lastSearch, recentLocations: nextHist }));
+          } catch {}
+        }
       }
 
       return jsonResponse({
@@ -208,6 +289,14 @@ export default {
         radiusKm,
         counts,
         stations: filtered,
+        quota: {
+          cfSubrequests,
+          cfSubrequestLimit: 50,
+          tomtomSearchCalls: tomtomStats.uncachedCalls,
+          tomtomDailyUsed,
+          tomtomDailyLimit: 2500,
+          tomtomRateLimited: tomtomStats.rateLimited,
+        },
       });
     }
 

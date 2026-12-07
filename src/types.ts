@@ -34,7 +34,13 @@ export interface ChargerStation {
   source: "ocm" | "osm" | "ocm+osm";
 }
 
+export interface KVStore {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+}
+
 export interface Env {
   OCM_API_KEY?: string;
   TOMTOM_API_KEY?: string;
+  DASHBOARD_STATE?: KVStore;
 }

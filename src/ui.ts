@@ -58,6 +58,8 @@ export function renderHtml(): string {
       background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
     }
     .pill.live { color: var(--green); border-color: rgba(34,197,94,0.4); }
+    .pill.warn { color: var(--amber); border-color: rgba(245,158,11,0.45); }
+    .pill.danger { color: var(--red); border-color: rgba(239,68,68,0.5); }
     .card {
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 12px; padding: 16px; margin-bottom: 16px;
@@ -189,7 +191,10 @@ export function renderHtml(): string {
         <h1>London EV Charging — Free Parking Finder</h1>
         <div class="subtitle">Find London chargers with no parking fees while charging (OpenStreetMap + Postcodes.io + OCM)</div>
       </div>
-      <div id="sourceBadge" class="pill live">LIVE DATA</div>
+      <div class="badges-col">
+        <div id="quotaBadge" class="pill live" title="Cloudflare Worker subrequests (per search) and TomTom API daily quota">CF: --/50 · TomTom: --/2500</div>
+        <div id="sourceBadge" class="pill live">LIVE DATA</div>
+      </div>
     </header>
 
     <div class="card">
@@ -380,16 +385,61 @@ export function renderHtml(): string {
       if (dd) dd.hidden = true;
     }
 
-    function restoreSearchState() {
+    function updateQuotaBadge(quota) {
+      const badge = document.getElementById("quotaBadge");
+      if (!badge || !quota) return;
+      const cf = quota.cfSubrequests !== undefined ? quota.cfSubrequests : "--";
+      const cfLim = quota.cfSubrequestLimit || 50;
+      const tt = quota.tomtomDailyUsed !== undefined ? quota.tomtomDailyUsed : "--";
+      const ttLim = quota.tomtomDailyLimit || 2500;
+      const cfRatio = typeof cf === "number" ? cf / cfLim : 0;
+      const ttRatio = typeof tt === "number" ? tt / ttLim : 0;
+      const maxRatio = Math.max(cfRatio, ttRatio);
+
+      badge.classList.remove("live", "warn", "danger");
+      if (quota.tomtomRateLimited || maxRatio >= 0.9) {
+        badge.classList.add("danger");
+      } else if (maxRatio >= 0.7) {
+        badge.classList.add("warn");
+      } else {
+        badge.classList.add("live");
+      }
+      badge.textContent =
+        "CF: " + cf + "/" + cfLim +
+        " · TomTom: " + tt + "/" + ttLim +
+        (quota.tomtomRateLimited ? " (LIMIT)" : "");
+    }
+
+    function applySavedSearch(saved) {
+      if (!saved || !saved.location) return;
+      document.getElementById("location").value = saved.location;
+      if (saved.radiusKm) document.getElementById("radiusKm").value = saved.radiusKm;
+      if (saved.minKw !== undefined) document.getElementById("minKw").value = saved.minKw;
+      if (saved.connector !== undefined) document.getElementById("connector").value = saved.connector;
+      if (saved.parkingFilter) document.getElementById("parkingFilter").value = saved.parkingFilter;
+    }
+
+    async function restoreSearchState() {
       try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_LAST_KEY) || "null");
-        if (saved && saved.location) {
-          document.getElementById("location").value = saved.location;
-          if (saved.radiusKm) document.getElementById("radiusKm").value = saved.radiusKm;
-          if (saved.minKw) document.getElementById("minKw").value = saved.minKw;
-          if (saved.connector !== undefined) document.getElementById("connector").value = saved.connector;
-          if (saved.parkingFilter) document.getElementById("parkingFilter").value = saved.parkingFilter;
+        const localSaved = JSON.parse(localStorage.getItem(STORAGE_LAST_KEY) || "null");
+        applySavedSearch(localSaved);
+      } catch {}
+
+      try {
+        const res = await fetch("/api/state");
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (Array.isArray(remote.recentLocations)) {
+          localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(remote.recentLocations));
         }
+        if (remote.lastSearch && remote.lastSearch.location) {
+          localStorage.setItem(STORAGE_LAST_KEY, JSON.stringify(remote.lastSearch));
+          applySavedSearch(remote.lastSearch);
+        }
+        updateQuotaBadge({
+          tomtomDailyUsed: remote.tomtomDailyUsed,
+          tomtomDailyLimit: remote.tomtomDailyLimit
+        });
       } catch {}
     }
 
@@ -473,7 +523,7 @@ export function renderHtml(): string {
       }
     }
 
-    async function runSearch(e, coords) {
+    async function runSearch(e, coords, skipSave) {
       if (e) e.preventDefault();
       hideRecentDropdown();
       const location = document.getElementById("location").value;
@@ -483,12 +533,13 @@ export function renderHtml(): string {
       const parkingFilter = document.getElementById("parkingFilter").value;
 
       const isCoordSearch = Boolean(coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon));
-      if (!isCoordSearch) {
+      if (!isCoordSearch && !skipSave) {
         saveSearchState({ location, radiusKm, minKw, connector, parkingFilter });
       }
       document.getElementById("resultsList").innerHTML = '<div class="card subtitle">Searching London charge points...</div>';
 
       const params = { location, radiusKm, minKw, connector, parkingFilter };
+      if (skipSave) params.save = "0";
       if (isCoordSearch) {
         params.lat = coords.lat.toFixed(5);
         params.lon = coords.lon.toFixed(5);
@@ -496,6 +547,8 @@ export function renderHtml(): string {
       const qs = new URLSearchParams(params);
       const res = await fetch("/api/search?" + qs.toString());
       const data = await res.json();
+
+      if (data.quota) updateQuotaBadge(data.quota);
 
       if (data.error) {
         document.getElementById("resultsList").innerHTML = '<div class="card subtitle">' + data.error + '</div>';
@@ -571,6 +624,7 @@ export function renderHtml(): string {
       if (!btn) return;
       if (btn.getAttribute("data-action") === "clear") {
         try { localStorage.removeItem(STORAGE_HISTORY_KEY); } catch {}
+        fetch("/api/state", { method: "DELETE" }).catch(() => {});
         hideRecentDropdown();
         return;
       }
@@ -599,8 +653,10 @@ export function renderHtml(): string {
     });
 
     document.getElementById("searchForm").addEventListener("submit", runSearch);
-    restoreSearchState();
-    runSearch();
+    (async () => {
+      await restoreSearchState();
+      runSearch(null, null, true);
+    })();
   </script>
 </body>
 </html>`;

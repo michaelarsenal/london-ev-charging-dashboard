@@ -13,9 +13,12 @@ export async function enrichWithTomTomAvailability(params: {
   lat: number;
   lon: number;
   radiusKm: number;
-}): Promise<void> {
+}): Promise<{ uncachedCalls: number; rateLimited: boolean }> {
+  let uncachedCalls = 0;
+  let rateLimited = false;
+
   const needsLive = params.stations.filter((s) => s.inUseConnectors === null);
-  if (needsLive.length === 0) return;
+  if (needsLive.length === 0) return { uncachedCalls, rateLimited };
 
   const radiusM = Math.min(10000, Math.max(250, Math.round(params.radiusKm * 1000)));
   const searchUrl =
@@ -25,8 +28,12 @@ export async function enrichWithTomTomAvailability(params: {
 
   let parks: TomTomPark[] = [];
   try {
+    uncachedCalls += 1;
     const res = await fetch(searchUrl);
-    if (!res.ok) return;
+    if (!res.ok) {
+      if (res.status === 429 || res.status === 403) rateLimited = true;
+      return { uncachedCalls, rateLimited };
+    }
     const json = (await res.json()) as {
       results?: Array<{
         position?: { lat?: number; lon?: number };
@@ -42,10 +49,10 @@ export async function enrichWithTomTomAvailability(params: {
       }
     }
   } catch {
-    return;
+    return { uncachedCalls, rateLimited };
   }
 
-  if (parks.length === 0) return;
+  if (parks.length === 0) return { uncachedCalls, rateLimited };
 
   // Match each station needing live status to its closest TomTom park (within 65m),
   // capped at 38 calls to stay safely within Cloudflare Workers' 50-subrequest limit.
@@ -79,8 +86,12 @@ export async function enrichWithTomTomAvailability(params: {
 
       let res: Response | undefined = edgeCache ? await edgeCache.match(cacheKey) : undefined;
       if (!res) {
+        uncachedCalls += 1;
         const fetched = await fetch(availUrl);
-        if (!fetched.ok) return;
+        if (!fetched.ok) {
+          if (fetched.status === 429 || fetched.status === 403) rateLimited = true;
+          return;
+        }
         const body = await fetched.text();
         res = new Response(body, {
           headers: {
@@ -135,4 +146,6 @@ export async function enrichWithTomTomAvailability(params: {
       }
     })
   );
+
+  return { uncachedCalls, rateLimited };
 }
