@@ -71,18 +71,21 @@ export default {
         return jsonResponse({ error: `Could not locate "${location}" in London.` }, 404);
       }
 
-      let osmStations: ChargerStation[] = [];
-      let ocmStations: ChargerStation[] = [];
-      try {
-        [osmStations, ocmStations] = await Promise.all([
-          fetchOverpassChargers({ lat: geo.lat, lon: geo.lon, radiusKm }),
-          env.OCM_API_KEY
-            ? fetchOcmChargers({ apiKey: env.OCM_API_KEY, lat: geo.lat, lon: geo.lon, radiusKm })
-            : Promise.resolve([]),
-        ]);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        return jsonResponse({ error: `Upstream charger lookup failed: ${msg}` }, 502);
+      const [osmRes, ocmRes] = await Promise.allSettled([
+        fetchOverpassChargers({ lat: geo.lat, lon: geo.lon, radiusKm }),
+        env.OCM_API_KEY
+          ? fetchOcmChargers({ apiKey: env.OCM_API_KEY, lat: geo.lat, lon: geo.lon, radiusKm })
+          : Promise.resolve([] as ChargerStation[]),
+      ]);
+
+      const osmStations = osmRes.status === "fulfilled" ? osmRes.value : [];
+      const ocmStations = ocmRes.status === "fulfilled" ? ocmRes.value : [];
+
+      if (osmRes.status === "rejected" && ocmRes.status === "rejected") {
+        return jsonResponse(
+          { error: `Upstream charger lookup failed: ${osmRes.reason}` },
+          502
+        );
       }
 
       const allStations = mergeStations(osmStations, ocmStations).sort(
