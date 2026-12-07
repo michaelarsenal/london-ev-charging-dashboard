@@ -1,4 +1,5 @@
 import { haversineKm } from "./classifier.ts";
+import { fetchChargyLiveStations } from "./providers/chargy.ts";
 import { geocodeLondonQuery } from "./providers/geocode.ts";
 import { fetchOcmChargers } from "./providers/ocm.ts";
 import { fetchOverpassChargers } from "./providers/overpass.ts";
@@ -25,6 +26,9 @@ function mergeStations(osmList: ChargerStation[], ocmList: ChargerStation[]): Ch
       if (!nearby.accessNotes && ocm.accessNotes) nearby.accessNotes = ocm.accessNotes;
       if (ocm.totalConnectors > nearby.totalConnectors) {
         nearby.totalConnectors = ocm.totalConnectors;
+      }
+      if (ocm.inUseConnectors !== null) {
+        nearby.inUseConnectors = ocm.inUseConnectors;
       }
       if (ocm.operationalStatus !== "unknown") {
         nearby.operationalStatus = ocm.operationalStatus;
@@ -62,7 +66,9 @@ export default {
       return jsonResponse({
         ok: true,
         hasOcmKey: Boolean(env.OCM_API_KEY),
-        providers: env.OCM_API_KEY ? ["postcodes.io", "overpass", "openchargemap"] : ["postcodes.io", "overpass"],
+        providers: env.OCM_API_KEY
+          ? ["postcodes.io", "overpass", "openchargemap", "char.gy-ocpi"]
+          : ["postcodes.io", "overpass", "char.gy-ocpi"],
       });
     }
 
@@ -78,15 +84,17 @@ export default {
         return jsonResponse({ error: `Could not locate "${location}" in London.` }, 404);
       }
 
-      const [osmRes, ocmRes] = await Promise.allSettled([
+      const [osmRes, ocmRes, chargyRes] = await Promise.allSettled([
         fetchOverpassChargers({ lat: geo.lat, lon: geo.lon, radiusKm }),
         env.OCM_API_KEY
           ? fetchOcmChargers({ apiKey: env.OCM_API_KEY, lat: geo.lat, lon: geo.lon, radiusKm })
           : Promise.resolve([] as ChargerStation[]),
+        fetchChargyLiveStations({ lat: geo.lat, lon: geo.lon, radiusKm }),
       ]);
 
       const osmStations = osmRes.status === "fulfilled" ? osmRes.value : [];
       const ocmStations = ocmRes.status === "fulfilled" ? ocmRes.value : [];
+      const chargyStations = chargyRes.status === "fulfilled" ? chargyRes.value : [];
 
       if (osmRes.status === "rejected" && ocmRes.status === "rejected") {
         return jsonResponse(
@@ -95,9 +103,10 @@ export default {
         );
       }
 
-      const allStations = mergeStations(osmStations, ocmStations).sort(
-        (a, b) => a.distanceKm - b.distanceKm
-      );
+      const allStations = mergeStations(
+        mergeStations(osmStations, ocmStations),
+        chargyStations
+      ).sort((a, b) => a.distanceKm - b.distanceKm);
 
       const counts = {
         free_while_charging: 0,
