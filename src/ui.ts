@@ -1,3 +1,5 @@
+import { CCZ_POLYGON } from "./cczBoundary.ts";
+
 export const MANIFEST_JSON = JSON.stringify(
   {
     name: "London EV Charging & Free Parking",
@@ -128,6 +130,19 @@ export function renderHtml(): string {
       box-shadow: 0 4px 14px rgba(0,0,0,0.45);
     }
     .search-here-btn[hidden] { display: none; }
+    .ccz-legend {
+      position: absolute; bottom: 10px; left: 10px; z-index: 1000;
+      display: inline-flex; align-items: center; gap: 7px;
+      background: rgba(15, 23, 42, 0.9); color: var(--text);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 5px 11px; font-size: 0.74rem; font-weight: 600;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+    }
+    .ccz-legend.off { opacity: 0.55; }
+    .ccz-swatch {
+      width: 14px; height: 10px; border-radius: 2px;
+      border: 2px dashed #ef4444; background: rgba(239,68,68,0.12);
+    }
     .ev-pin {
       display: flex; align-items: center; justify-content: center;
       border-radius: 999px; border: 2px solid #0b1120;
@@ -228,6 +243,10 @@ export function renderHtml(): string {
     <div class="map-wrap">
       <div id="map"></div>
       <button type="button" id="searchHereBtn" class="search-here-btn" hidden>Search this map area</button>
+      <button type="button" id="cczToggle" class="ccz-legend" title="Toggle London Congestion Charge Zone boundary">
+        <span class="ccz-swatch"></span>
+        <span>Congestion Charge Zone</span>
+      </button>
     </div>
     <div id="resultsMeta" class="subtitle" style="margin-bottom:10px;"></div>
     <div id="resultsList" class="list"></div>
@@ -237,6 +256,9 @@ export function renderHtml(): string {
   <script>
     let map = null;
     let markerLayer = null;
+    let cczLayer = null;
+    let cczVisible = true;
+    const CCZ_COORDS = ${JSON.stringify(CCZ_POLYGON)};
     let lastSearchCenter = null;
     let suppressMovePrompt = false;
 
@@ -377,6 +399,16 @@ export function renderHtml(): string {
           maxZoom: 19
         }).addTo(map);
         markerLayer = L.layerGroup().addTo(map);
+        cczLayer = L.polygon(CCZ_COORDS, {
+          color: "#ef4444",
+          weight: 2.5,
+          opacity: 0.85,
+          dashArray: "6 5",
+          fillColor: "#ef4444",
+          fillOpacity: 0.05,
+          interactive: false
+        });
+        if (cczVisible) cczLayer.addTo(map);
         map.on("moveend", () => {
           if (suppressMovePrompt || !lastSearchCenter) return;
           const c = map.getCenter();
@@ -538,6 +570,15 @@ export function renderHtml(): string {
       const c = map.getCenter();
       document.getElementById("searchHereBtn").hidden = true;
       runSearch(null, { lat: c.lat, lon: c.lng });
+    });
+
+    document.getElementById("cczToggle").addEventListener("click", () => {
+      cczVisible = !cczVisible;
+      document.getElementById("cczToggle").classList.toggle("off", !cczVisible);
+      if (map && cczLayer) {
+        if (cczVisible) cczLayer.addTo(map);
+        else map.removeLayer(cczLayer);
+      }
     });
 
     document.getElementById("searchForm").addEventListener("submit", runSearch);
