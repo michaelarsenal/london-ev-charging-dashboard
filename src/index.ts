@@ -79,7 +79,19 @@ export default {
       const connector = (url.searchParams.get("connector") || "").toLowerCase();
       const parkingFilter = url.searchParams.get("parkingFilter") || "free_and_conditional";
 
-      const geo = await geocodeLondonQuery(location);
+      const latParam = url.searchParams.get("lat");
+      const lonParam = url.searchParams.get("lon");
+      const parsedLat = latParam !== null && latParam !== "" ? Number(latParam) : NaN;
+      const parsedLon = lonParam !== null && lonParam !== "" ? Number(lonParam) : NaN;
+
+      const geo =
+        Number.isFinite(parsedLat) && Number.isFinite(parsedLon)
+          ? {
+              lat: parsedLat,
+              lon: parsedLon,
+              label: `Map area (${parsedLat.toFixed(4)}, ${parsedLon.toFixed(4)})`,
+            }
+          : await geocodeLondonQuery(location);
       if (!geo) {
         return jsonResponse({ error: `Could not locate "${location}" in London.` }, 404);
       }

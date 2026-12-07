@@ -88,11 +88,46 @@ export function renderHtml(): string {
     }
     .stat-val { font-size: 1.25rem; font-weight: 700; }
     .stat-lbl { font-size: 0.75rem; color: var(--muted); }
+    .loc-wrap { position: relative; }
+    .recent-dropdown {
+      position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 1200;
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+      max-height: 240px; overflow-y: auto;
+    }
+    .recent-dropdown[hidden] { display: none; }
+    .recent-header {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 6px 10px; font-size: 0.7rem; font-weight: 700; color: var(--muted);
+      text-transform: uppercase; letter-spacing: 0.04em;
+      border-bottom: 1px solid var(--border);
+    }
+    .recent-clear {
+      background: transparent; color: var(--accent); padding: 2px 4px;
+      font-size: 0.72rem; font-weight: 600; border-radius: 4px;
+    }
+    .recent-item {
+      display: block; width: 100%; text-align: left;
+      padding: 8px 11px; background: transparent; color: var(--text);
+      font-size: 0.88rem; font-weight: 500; border-radius: 0;
+      border-bottom: 1px solid rgba(51,65,85,0.45);
+    }
+    .recent-item:last-child { border-bottom: none; }
+    .recent-item:hover { background: rgba(56,189,248,0.14); opacity: 1; }
+    .map-wrap { position: relative; margin-bottom: 16px; }
     #map {
       height: 360px; width: 100%; border-radius: 12px;
-      border: 1px solid var(--border); margin-bottom: 16px;
+      border: 1px solid var(--border);
       background: var(--surface);
     }
+    .search-here-btn {
+      position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+      z-index: 1000; background: var(--accent); color: #082f49;
+      border: 2px solid #0b1120; border-radius: 999px;
+      padding: 8px 16px; font-size: 0.84rem; font-weight: 700;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    }
+    .search-here-btn[hidden] { display: none; }
     .ev-pin {
       display: flex; align-items: center; justify-content: center;
       border-radius: 999px; border: 2px solid #0b1120;
@@ -144,10 +179,10 @@ export function renderHtml(): string {
 
     <div class="card">
       <form id="searchForm" class="search-grid">
-        <div>
+        <div class="loc-wrap">
           <label for="location">London Postcode or Area</label>
-          <input id="location" list="recentLocations" value="Soho" placeholder="e.g. W8 7QF, SW1A 1AA, Camden" required />
-          <datalist id="recentLocations"></datalist>
+          <input id="location" autocomplete="off" value="Soho" placeholder="e.g. W8 7QF, SW1A 1AA, Camden" required />
+          <div id="recentDropdown" class="recent-dropdown" hidden></div>
         </div>
         <div>
           <label for="radiusKm">Radius</label>
@@ -190,7 +225,10 @@ export function renderHtml(): string {
     </div>
 
     <div id="summaryStrip" class="summary-strip"></div>
-    <div id="map"></div>
+    <div class="map-wrap">
+      <div id="map"></div>
+      <button type="button" id="searchHereBtn" class="search-here-btn" hidden>Search this map area</button>
+    </div>
     <div id="resultsMeta" class="subtitle" style="margin-bottom:10px;"></div>
     <div id="resultsList" class="list"></div>
   </div>
@@ -199,6 +237,8 @@ export function renderHtml(): string {
   <script>
     let map = null;
     let markerLayer = null;
+    let lastSearchCenter = null;
+    let suppressMovePrompt = false;
 
     function badgeFor(status) {
       if (status === "free_while_charging") return ["b-free", "NO PARKING FEE", "#22c55e"];
@@ -244,29 +284,65 @@ export function renderHtml(): string {
       };
     }
 
+    function escHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
     const STORAGE_LAST_KEY = "londonEvLastSearch";
     const STORAGE_HISTORY_KEY = "londonEvRecentLocations";
 
+    function getRecentLocations() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || "[]");
+        return Array.isArray(arr) ? arr.filter(x => typeof x === "string" && x.trim()) : [];
+      } catch {
+        return [];
+      }
+    }
+
     function saveSearchState(state) {
       try {
-        localStorage.setItem(STORAGE_LAST_KEY, JSON.stringify(state));
-        const hist = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || "[]");
-        const next = [state.location, ...hist.filter(x => x.toLowerCase() !== state.location.toLowerCase())].slice(0, 10);
+        const loc = (state.location || "").trim();
+        if (!loc) return;
+        localStorage.setItem(STORAGE_LAST_KEY, JSON.stringify({ ...state, location: loc }));
+        const hist = getRecentLocations();
+        const next = [loc, ...hist.filter(x => x.toLowerCase() !== loc.toLowerCase())].slice(0, 10);
         localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
-        renderRecentDatalist(next);
       } catch {}
     }
 
-    function renderRecentDatalist(items) {
-      const dl = document.getElementById("recentLocations");
-      if (!dl) return;
-      dl.innerHTML = items.map(item => '<option value="' + item.replace(/"/g, "&quot;") + '"></option>').join("");
+    function showRecentDropdown(filterByInput) {
+      const dd = document.getElementById("recentDropdown");
+      const input = document.getElementById("location");
+      if (!dd || !input) return;
+      const all = getRecentLocations();
+      if (all.length === 0) {
+        dd.hidden = true;
+        return;
+      }
+      const q = filterByInput ? input.value.trim().toLowerCase() : "";
+      const items = q ? all.filter(x => x.toLowerCase().includes(q)) : all;
+      if (items.length === 0) {
+        dd.hidden = true;
+        return;
+      }
+      dd.innerHTML =
+        '<div class="recent-header"><span>Recent Searches</span><button type="button" class="recent-clear" data-action="clear">Clear</button></div>' +
+        items.map(item => '<button type="button" class="recent-item" data-val="' + escHtml(item) + '">' + escHtml(item) + '</button>').join("");
+      dd.hidden = false;
+    }
+
+    function hideRecentDropdown() {
+      const dd = document.getElementById("recentDropdown");
+      if (dd) dd.hidden = true;
     }
 
     function restoreSearchState() {
       try {
-        const hist = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || "[]");
-        renderRecentDatalist(hist);
         const saved = JSON.parse(localStorage.getItem(STORAGE_LAST_KEY) || "null");
         if (saved && saved.location) {
           document.getElementById("location").value = saved.location;
@@ -287,8 +363,12 @@ export function renderHtml(): string {
       });
     }
 
-    function updateMap(center, stations) {
+    function updateMap(center, stations, preserveView) {
       if (typeof L === "undefined") return;
+      lastSearchCenter = { lat: center.lat, lon: center.lon };
+      const searchHereBtn = document.getElementById("searchHereBtn");
+      if (searchHereBtn) searchHereBtn.hidden = true;
+
       if (!map) {
         map = L.map("map").setView([center.lat, center.lon], 15);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -296,8 +376,19 @@ export function renderHtml(): string {
           maxZoom: 19
         }).addTo(map);
         markerLayer = L.layerGroup().addTo(map);
+        map.on("moveend", () => {
+          if (suppressMovePrompt || !lastSearchCenter) return;
+          const c = map.getCenter();
+          const dLat = (c.lat - lastSearchCenter.lat) * 111;
+          const dLon = (c.lng - lastSearchCenter.lon) * 111 * Math.cos(c.lat * Math.PI / 180);
+          if (Math.hypot(dLat, dLon) > 0.08 && searchHereBtn) {
+            searchHereBtn.hidden = false;
+          }
+        });
       } else {
-        map.setView([center.lat, center.lon], 15);
+        suppressMovePrompt = true;
+        map.setView([center.lat, center.lon], preserveView ? map.getZoom() : 15);
+        setTimeout(() => { suppressMovePrompt = false; }, 150);
         markerLayer.clearLayers();
       }
 
@@ -332,18 +423,27 @@ export function renderHtml(): string {
       }
     }
 
-    async function runSearch(e) {
+    async function runSearch(e, coords) {
       if (e) e.preventDefault();
+      hideRecentDropdown();
       const location = document.getElementById("location").value;
       const radiusKm = document.getElementById("radiusKm").value;
       const minKw = document.getElementById("minKw").value;
       const connector = document.getElementById("connector").value;
       const parkingFilter = document.getElementById("parkingFilter").value;
 
-      saveSearchState({ location, radiusKm, minKw, connector, parkingFilter });
+      const isCoordSearch = Boolean(coords && Number.isFinite(coords.lat) && Number.isFinite(coords.lon));
+      if (!isCoordSearch) {
+        saveSearchState({ location, radiusKm, minKw, connector, parkingFilter });
+      }
       document.getElementById("resultsList").innerHTML = '<div class="card subtitle">Searching London charge points...</div>';
 
-      const qs = new URLSearchParams({ location, radiusKm, minKw, connector, parkingFilter });
+      const params = { location, radiusKm, minKw, connector, parkingFilter };
+      if (isCoordSearch) {
+        params.lat = coords.lat.toFixed(5);
+        params.lon = coords.lon.toFixed(5);
+      }
+      const qs = new URLSearchParams(params);
       const res = await fetch("/api/search?" + qs.toString());
       const data = await res.json();
 
@@ -360,7 +460,7 @@ export function renderHtml(): string {
         '<div class="stat-box"><div class="stat-val">' + (c.unknown || 0) + '</div><div class="stat-lbl">Verify Signage</div></div>';
 
       const stations = data.stations || [];
-      if (data.center) updateMap(data.center, stations);
+      if (data.center) updateMap(data.center, stations, isCoordSearch);
 
       document.getElementById("resultsMeta").textContent =
         "Showing " + stations.length + " charger(s) near " + (data.resolvedLabel || location) + " (" + radiusKm + " km radius)";
@@ -402,6 +502,41 @@ export function renderHtml(): string {
         '</div>';
       }).join("");
     }
+
+    const locInput = document.getElementById("location");
+    const recentDd = document.getElementById("recentDropdown");
+    locInput.addEventListener("focus", () => showRecentDropdown(false));
+    locInput.addEventListener("click", () => showRecentDropdown(false));
+    locInput.addEventListener("input", () => showRecentDropdown(true));
+    locInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideRecentDropdown();
+    });
+    locInput.addEventListener("blur", () => {
+      setTimeout(hideRecentDropdown, 140);
+    });
+    recentDd.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      if (btn.getAttribute("data-action") === "clear") {
+        try { localStorage.removeItem(STORAGE_HISTORY_KEY); } catch {}
+        hideRecentDropdown();
+        return;
+      }
+      const val = btn.getAttribute("data-val");
+      if (val) {
+        locInput.value = val;
+        hideRecentDropdown();
+        runSearch();
+      }
+    });
+
+    document.getElementById("searchHereBtn").addEventListener("click", () => {
+      if (!map) return;
+      const c = map.getCenter();
+      document.getElementById("searchHereBtn").hidden = true;
+      runSearch(null, { lat: c.lat, lon: c.lng });
+    });
 
     document.getElementById("searchForm").addEventListener("submit", runSearch);
     restoreSearchState();
