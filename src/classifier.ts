@@ -36,7 +36,7 @@ export function classifyParking(params: {
   const access = (params.accessTag || "").toLowerCase();
   const maxStay = (params.maxStay || "").trim();
 
-  // Explicit paid parking signals
+  // 1. Explicit paid parking / car parks
   if (
     fee === "yes" &&
     !combined.includes("free parking while charging") &&
@@ -46,36 +46,45 @@ export function classifyParking(params: {
   }
 
   if (
-    /\b(ncp|q-park|qpark|pay\s*&\s*display|pay and display|parking fees? apply|car park fee|tariff applies to parking|ringgo|paybyphone)\b/i.test(
+    /\b(ncp|q-park|qpark|car park|multi-storey|pay\s*&\s*display|pay and display|parking fees? apply|car park fee|tariff applies to parking|ringgo|paybyphone|charges apply)\b/i.test(
       combined
     )
   ) {
     return {
       status: "paid_parking",
-      reason: "Car park / Pay & Display fee noted",
+      reason: "Car park / Pay & Display parking fee applies",
     };
   }
 
-  // Explicit free while charging / no parking fee
+  // 2. Explicit free parking while charging / dedicated EV-only bay evidence
   if (
     params.parkingFeeTag?.toLowerCase() === "no" ||
-    /\b(free parking while charging|no parking fee|free parking for ev|no parking charge|ev bay only|on-street lamp|lamp column|lamppost)\b/i.test(
+    fee === "no" ||
+    /\b(free parking while charging|no parking fee|free parking for ev|no parking charge|ev bay only|ev only bay|dedicated ev bay)\b/i.test(
       combined
     )
   ) {
     if (maxStay) {
       return {
         status: "conditional",
-        reason: `No parking fee noted, max stay: ${maxStay}`,
+        reason: `Free parking while charging, max stay: ${maxStay}`,
       };
     }
     return {
       status: "free_while_charging",
-      reason: "No parking fee / EV-bay or lamp-column charger",
+      reason: "Confirmed free parking / dedicated EV-only bay",
     };
   }
 
-  // Conditional / time-limited / customer-only
+  // 3. Dedicated London EV-only bay networks (Source London / TotalEnergies)
+  if (/\b(source london|total\s*energies|totalenergies)\b/i.test(combined)) {
+    return {
+      status: "free_while_charging",
+      reason: "Dedicated Source London / TotalEnergies EV-only bay (free while charging; check idle/max-stay rules)",
+    };
+  }
+
+  // 4. Conditional / time-limited / customer-only
   if (
     maxStay ||
     access === "customers" ||
@@ -91,25 +100,20 @@ export function classifyParking(params: {
     };
   }
 
-  // On-street London networks (Ubitricity, Source London, Connected Kerb, Char.gy, Total Energies, Shell Recharge, Qwello, Zest, Blink, Mer, GeniePoint)
+  // 5. Lamp-column / kerbside networks (often inside CPZ / Resident Permit bays during 08:30–18:30)
   if (
-    /\b(ubitricity|char\.?gy|source london|connected kerb|believ|trojan|total\s*energies|shell recharge|qwello|zest|blink|eb charging|mer|geniepoint)\b/i.test(
+    /\b(ubitricity|shell recharge|char\.?gy|connected kerb|believ|trojan|qwello|zest|blink|eb charging|mer|geniepoint)\b/i.test(
       combined
-    ) &&
-    fee !== "yes"
+    )
   ) {
     return {
-      status: "free_while_charging",
-      reason: "On-street London EV bay / lamp-column network (check local borough bay signage)",
+      status: "conditional",
+      reason: "Lamp-column / street bay — often Resident Permit or Pay & Display (08:30–18:30); check CPZ signage",
     };
-  }
-
-  if (fee === "no") {
-    return { status: "free_while_charging", reason: "OSM fee=no" };
   }
 
   return {
     status: "unknown",
-    reason: "No parking fee metadata recorded — verify street signage",
+    reason: "No daytime parking exemption confirmed — verify street signage",
   };
 }

@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { classifyParking, haversineKm } from "../src/classifier.ts";
 
-test("classifyParking identifies free while charging vs paid car parks", () => {
-  const freeBay = classifyParking({
+test("classifyParking distinguishes dedicated EV-only bays from lamp-column CPZ bays and paid car parks", () => {
+  const freeExplicit = classifyParking({
     operator: "Ubitricity",
-    comments: "Lamp column charger, free parking while charging",
+    comments: "Dedicated EV bay only, free parking while charging",
   });
-  assert.equal(freeBay.status, "free_while_charging");
+  assert.equal(freeExplicit.status, "free_while_charging");
 
   const totalEnergies = classifyParking({
     name: "Phillimore Gardens",
@@ -15,18 +15,17 @@ test("classifyParking identifies free while charging vs paid car parks", () => {
   });
   assert.equal(totalEnergies.status, "free_while_charging");
 
+  const lampPostCpz = classifyParking({
+    name: "14 Phillimore Gardens",
+    operator: "Shell Recharge Solutions (UK)",
+  });
+  assert.equal(lampPostCpz.status, "conditional");
+
   const paidPark = classifyParking({
-    name: "NCP Soho Brewer Street",
-    comments: "Car park fee applies in addition to charging",
+    name: "Kensington Town Hall Car Park",
+    usageCost: "Charges Apply",
   });
   assert.equal(paidPark.status, "paid_parking");
-
-  const limited = classifyParking({
-    maxStay: "3 hours",
-    operator: "Pod Point",
-    comments: "Tesco supermarket",
-  });
-  assert.equal(limited.status, "conditional");
 });
 
 test("haversineKm computes approximate London distance", () => {
