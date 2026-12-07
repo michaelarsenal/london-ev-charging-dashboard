@@ -89,9 +89,16 @@ export function renderHtml(): string {
     .stat-val { font-size: 1.25rem; font-weight: 700; }
     .stat-lbl { font-size: 0.75rem; color: var(--muted); }
     #map {
-      height: 340px; width: 100%; border-radius: 12px;
+      height: 360px; width: 100%; border-radius: 12px;
       border: 1px solid var(--border); margin-bottom: 16px;
       background: var(--surface);
+    }
+    .ev-pin {
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 999px; border: 2px solid #0b1120;
+      color: #0b1120; font-weight: 800; font-size: 11px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.45);
+      line-height: 1;
     }
     .list { display: flex; flex-direction: column; gap: 12px; }
     .charger-card {
@@ -213,43 +220,67 @@ export function renderHtml(): string {
       return ["b-unk", countTxt + " · Live use N/A"];
     }
 
+    function parkopediaSlug(s) {
+      const text = (s.address || s.name || "london")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      return text + "_united_kingdom";
+    }
+
     function linksFor(s) {
       return {
         gmaps: "https://www.google.com/maps/search/?api=1&query=" + s.lat + "," + s.lon,
         waze: "https://waze.com/ul?ll=" + s.lat + "%2C" + s.lon + "&navigate=yes",
-        electroverse: "https://electroverse.com/map?lat=" + s.lat + "&lng=" + s.lon + "&zoom=17",
-        parkopedia: "https://en.parkopedia.co.uk/parking/locations/?lat=" + s.lat + "&lng=" + s.lon
+        electroverse: "https://electroverse.com/map?lat=" + s.lat + "&lng=" + s.lon + "&zoom=18",
+        parkopedia: "https://en.parkopedia.co.uk/parking/locations/" + parkopediaSlug(s) + "/?country=uk"
       };
+    }
+
+    function copyLocation(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      });
     }
 
     function updateMap(center, stations) {
       if (typeof L === "undefined") return;
       if (!map) {
-        map = L.map("map").setView([center.lat, center.lon], 14);
+        map = L.map("map").setView([center.lat, center.lon], 15);
         L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
           attribution: "&copy; OpenStreetMap contributors",
           maxZoom: 19
         }).addTo(map);
         markerLayer = L.layerGroup().addTo(map);
       } else {
-        map.setView([center.lat, center.lon], 14);
+        map.setView([center.lat, center.lon], 15);
         markerLayer.clearLayers();
       }
 
       for (const s of stations) {
         const [, , color] = badgeFor(s.parkingStatus);
         const l = linksFor(s);
-        const marker = L.circleMarker([s.lat, s.lon], {
-          radius: 8,
-          fillColor: color,
-          color: "#0b1120",
-          weight: 2,
-          opacity: 1,
-          fillOpacity: 0.9
+        const hasLive = s.inUseConnectors !== null && s.inUseConnectors !== undefined;
+        const avail = hasLive ? Math.max(0, s.totalConnectors - s.inUseConnectors) : null;
+        const pinText = hasLive ? (avail + "/" + s.totalConnectors) : String(s.totalConnectors);
+        const size = hasLive ? 32 : 26;
+
+        const icon = L.divIcon({
+          className: "",
+          html: '<div class="ev-pin" style="width:' + size + 'px;height:' + size + 'px;background:' + color + ';">' + pinText + '</div>',
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2]
         });
+
+        const marker = L.marker([s.lat, s.lon], { icon });
+        const liveLine = hasLive
+          ? "<br/><strong>Live:</strong> " + avail + " available / " + s.inUseConnectors + " occupied"
+          : "<br/><strong>Connectors:</strong> " + s.totalConnectors + " (live use N/A)";
         marker.bindPopup(
           "<strong>" + s.name + "</strong><br/>" +
-          s.operator + " (" + s.totalConnectors + " connectors)<br/>" +
+          s.operator + liveLine + "<br/>" +
           s.parkingReason + "<br/>" +
           '<a href="' + l.electroverse + '" target="_blank">Electroverse</a> · ' +
           '<a href="' + l.parkopedia + '" target="_blank">Parkopedia</a> · ' +
@@ -323,6 +354,7 @@ export function renderHtml(): string {
             '<a href="' + l.parkopedia + '" target="_blank" rel="noopener">Parkopedia</a>' +
             '<a href="' + l.gmaps + '" target="_blank" rel="noopener">Google Maps</a>' +
             '<a href="' + l.waze + '" target="_blank" rel="noopener">Waze</a>' +
+            '<button type="button" onclick="copyLocation(\'' + (s.address || s.name).replace(/'/g, "\\'") + '\', this)" style="padding:5px 10px;font-size:0.8rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);">Copy Address</button>' +
           '</div>' +
         '</div>';
       }).join("");
