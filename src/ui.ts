@@ -237,7 +237,8 @@ export function renderHtml(): string {
       };
     }
 
-    function copyLocation(text, btn) {
+    function copyFromBtn(btn) {
+      const text = btn.getAttribute("data-copy") || "";
       navigator.clipboard.writeText(text).then(() => {
         const orig = btn.textContent;
         btn.textContent = "Copied!";
@@ -354,7 +355,7 @@ export function renderHtml(): string {
             '<a href="' + l.parkopedia + '" target="_blank" rel="noopener">Parkopedia</a>' +
             '<a href="' + l.gmaps + '" target="_blank" rel="noopener">Google Maps</a>' +
             '<a href="' + l.waze + '" target="_blank" rel="noopener">Waze</a>' +
-            '<button type="button" onclick="copyLocation(\'' + (s.address || s.name).replace(/'/g, "\\'") + '\', this)" style="padding:5px 10px;font-size:0.8rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);">Copy Address</button>' +
+            '<button type="button" data-copy="' + (s.address || s.name).replace(/"/g, "&quot;") + '" onclick="copyFromBtn(this)" style="padding:5px 10px;font-size:0.8rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);">Copy Address</button>' +
           '</div>' +
         '</div>';
       }).join("");
