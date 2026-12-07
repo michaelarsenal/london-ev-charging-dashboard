@@ -48,7 +48,7 @@ export async function enrichWithTomTomAvailability(params: {
   if (parks.length === 0) return;
 
   // Match each station needing live status to its closest TomTom park (within 65m),
-  // capped at 25 calls to stay well within Cloudflare Workers' 50-subrequest limit.
+  // capped at 38 calls to stay safely within Cloudflare Workers' 50-subrequest limit.
   const pairs: Array<{ station: ChargerStation; availabilityId: string }> = [];
   for (const station of needsLive) {
     let best: TomTomPark | null = null;
@@ -62,9 +62,12 @@ export async function enrichWithTomTomAvailability(params: {
     }
     if (best) {
       pairs.push({ station, availabilityId: best.availabilityId });
-      if (pairs.length >= 25) break;
+      if (pairs.length >= 38) break;
     }
   }
+
+  const edgeCache =
+    typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
 
   await Promise.allSettled(
     pairs.map(async ({ station, availabilityId }) => {
@@ -72,8 +75,24 @@ export async function enrichWithTomTomAvailability(params: {
         `https://api.tomtom.com/search/2/chargingAvailability.json` +
         `?chargingAvailability=${encodeURIComponent(availabilityId)}` +
         `&key=${encodeURIComponent(params.apiKey)}`;
-      const res = await fetch(availUrl);
-      if (!res.ok) return;
+      const cacheKey = new Request(`https://tomtom-cache.local/avail/${encodeURIComponent(availabilityId)}`);
+
+      let res: Response | undefined = edgeCache ? await edgeCache.match(cacheKey) : undefined;
+      if (!res) {
+        const fetched = await fetch(availUrl);
+        if (!fetched.ok) return;
+        const body = await fetched.text();
+        res = new Response(body, {
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": "public, max-age=60",
+          },
+        });
+        if (edgeCache) {
+          await edgeCache.put(cacheKey, res.clone());
+        }
+      }
+
       const data = (await res.json()) as {
         connectors?: Array<{
           total?: number;
