@@ -16,12 +16,20 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
+const PLACEHOLDER_ADDR = "London street / bay";
+
 function mergeStations(osmList: ChargerStation[], ocmList: ChargerStation[]): ChargerStation[] {
   const merged = [...osmList];
   for (const ocm of ocmList) {
     const nearby = merged.find((s) => haversineKm(s.lat, s.lon, ocm.lat, ocm.lon) < 0.04);
     if (nearby) {
       nearby.source = "ocm+osm";
+      if ((!nearby.address || nearby.address === PLACEHOLDER_ADDR) && ocm.address && ocm.address !== PLACEHOLDER_ADDR) {
+        nearby.address = ocm.address;
+      }
+      if ((nearby.name === nearby.operator || nearby.name.includes(PLACEHOLDER_ADDR)) && ocm.name) {
+        nearby.name = ocm.name;
+      }
       if (!nearby.usageCost && ocm.usageCost) nearby.usageCost = ocm.usageCost;
       if (!nearby.accessNotes && ocm.accessNotes) nearby.accessNotes = ocm.accessNotes;
       if (ocm.totalConnectors > nearby.totalConnectors) {
@@ -43,6 +51,42 @@ function mergeStations(osmList: ChargerStation[], ocmList: ChargerStation[]): Ch
     }
   }
   return merged;
+}
+
+async function enrichMissingAddresses(stations: ChargerStation[]): Promise<void> {
+  const missing = stations.filter((s) => !s.address || s.address === PLACEHOLDER_ADDR);
+  if (missing.length === 0) return;
+
+  const batch = missing.slice(0, 100);
+  try {
+    const res = await fetch("https://api.postcodes.io/postcodes", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        geolocations: batch.map((s) => ({ longitude: s.lon, latitude: s.lat, limit: 1 })),
+      }),
+    });
+    if (!res.ok) return;
+    const json = (await res.json()) as {
+      result?: Array<{
+        result: Array<{ postcode?: string; admin_ward?: string; admin_district?: string }> | null;
+      }>;
+    };
+    const items = json.result ?? [];
+    for (let i = 0; i < batch.length && i < items.length; i++) {
+      const hit = items[i]?.result?.[0];
+      if (!hit) continue;
+      const addr = [hit.admin_ward, hit.admin_district, hit.postcode].filter(Boolean).join(", ");
+      if (addr) {
+        batch[i].address = addr;
+        if (batch[i].name === batch[i].operator || batch[i].name.includes(PLACEHOLDER_ADDR)) {
+          batch[i].name = `${batch[i].operator} — ${hit.postcode || hit.admin_ward || addr}`;
+        }
+      }
+    }
+  } catch {
+    // Ignore reverse-geocode failure
+  }
 }
 
 export default {
@@ -119,6 +163,8 @@ export default {
         mergeStations(osmStations, ocmStations),
         chargyStations
       ).sort((a, b) => a.distanceKm - b.distanceKm);
+
+      await enrichMissingAddresses(allStations);
 
       const counts = {
         free_while_charging: 0,

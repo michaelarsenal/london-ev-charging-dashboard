@@ -104,12 +104,16 @@ export async function fetchOverpassChargers(params: {
 
     const tags = el.tags ?? {};
     const operator = tags.operator || tags.network || tags.brand || "Unknown Operator";
-    const street = [tags["addr:housenumber"], tags["addr:street"]].filter(Boolean).join(" ");
+    const street = [tags["addr:housenumber"], tags["addr:street"] || tags.street]
+      .filter(Boolean)
+      .join(" ");
     const address =
       [street, tags["addr:postcode"]].filter(Boolean).join(", ") ||
+      tags["addr:full"] ||
       tags.location ||
+      (tags.name && tags.name.toLowerCase() !== operator.toLowerCase() ? tags.name : "") ||
       "London street / bay";
-    const name = tags.name || `${operator} — ${address}`;
+    const name = tags.name || (address !== "London street / bay" ? `${operator} — ${address}` : operator);
     const { connectors, maxPowerKw } = parseConnectors(tags);
 
     const classified = classifyParking({
