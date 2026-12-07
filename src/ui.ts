@@ -278,6 +278,7 @@ export function renderHtml(): string {
     function linksFor(s) {
       return {
         gmaps: "https://www.google.com/maps/search/?api=1&query=" + s.lat + "," + s.lon,
+        streetview: "https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=" + s.lat + "," + s.lon,
         waze: "https://waze.com/ul?ll=" + s.lat + "%2C" + s.lon + "&navigate=yes",
         electroverse: "https://electroverse.com/map?lat=" + s.lat + "&lng=" + s.lon + "&zoom=18",
         parkopedia: parkopediaUrl(s)
@@ -414,10 +415,10 @@ export function renderHtml(): string {
         marker.bindPopup(
           "<strong>" + s.name + "</strong><br/>" +
           s.operator + liveLine + "<br/>" +
-          s.parkingReason + "<br/>" +
           '<a href="' + l.electroverse + '" target="_blank">Electroverse</a> · ' +
           '<a href="' + l.parkopedia + '" target="_blank">Parkopedia</a> · ' +
-          '<a href="' + l.gmaps + '" target="_blank">Maps</a>'
+          '<a href="' + l.gmaps + '" target="_blank">Maps</a> · ' +
+          '<a href="' + l.streetview + '" target="_blank">Street View</a>'
         );
         marker.addTo(markerLayer);
       }
@@ -496,6 +497,7 @@ export function renderHtml(): string {
             '<a href="' + l.electroverse + '" target="_blank" rel="noopener">Electroverse Map</a>' +
             '<a href="' + l.parkopedia + '" target="_blank" rel="noopener">Parkopedia</a>' +
             '<a href="' + l.gmaps + '" target="_blank" rel="noopener">Google Maps</a>' +
+            '<a href="' + l.streetview + '" target="_blank" rel="noopener">Street View</a>' +
             '<a href="' + l.waze + '" target="_blank" rel="noopener">Waze</a>' +
             '<button type="button" data-copy="' + (s.address || s.name).replace(/"/g, "&quot;") + '" onclick="copyFromBtn(this)" style="padding:5px 10px;font-size:0.8rem;background:var(--surface-2);color:var(--text);border:1px solid var(--border);">Copy Address</button>' +
           '</div>' +
