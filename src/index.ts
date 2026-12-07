@@ -3,6 +3,7 @@ import { fetchChargyLiveStations } from "./providers/chargy.ts";
 import { geocodeLondonQuery } from "./providers/geocode.ts";
 import { fetchOcmChargers } from "./providers/ocm.ts";
 import { fetchOverpassChargers } from "./providers/overpass.ts";
+import { enrichWithTomTomAvailability } from "./providers/tomtom.ts";
 import type { ChargerStation, Env } from "./types.ts";
 import { MANIFEST_JSON, renderHtml } from "./ui.ts";
 
@@ -107,12 +108,14 @@ export default {
     }
 
     if (path === "/api/health") {
+      const providers = ["postcodes.io", "overpass", "char.gy-ocpi"];
+      if (env.OCM_API_KEY) providers.push("openchargemap");
+      if (env.TOMTOM_API_KEY) providers.push("tomtom-ev");
       return jsonResponse({
         ok: true,
         hasOcmKey: Boolean(env.OCM_API_KEY),
-        providers: env.OCM_API_KEY
-          ? ["postcodes.io", "overpass", "openchargemap", "char.gy-ocpi"]
-          : ["postcodes.io", "overpass", "char.gy-ocpi"],
+        hasTomTomKey: Boolean(env.TOMTOM_API_KEY),
+        providers,
       });
     }
 
@@ -188,6 +191,16 @@ export default {
         }
         return true;
       });
+
+      if (env.TOMTOM_API_KEY && filtered.length > 0) {
+        await enrichWithTomTomAvailability({
+          apiKey: env.TOMTOM_API_KEY,
+          stations: filtered,
+          lat: geo.lat,
+          lon: geo.lon,
+          radiusKm,
+        });
+      }
 
       return jsonResponse({
         resolvedLabel: geo.label,

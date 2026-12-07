@@ -36,4 +36,5 @@ export interface ChargerStation {
 
 export interface Env {
   OCM_API_KEY?: string;
+  TOMTOM_API_KEY?: string;
 }
