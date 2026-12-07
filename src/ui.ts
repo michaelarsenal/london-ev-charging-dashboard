@@ -170,8 +170,8 @@ export function renderHtml(): string {
         <div>
           <label for="parkingFilter">Parking Filter</label>
           <select id="parkingFilter">
-            <option value="free_only">No Parking Fee Only</option>
-            <option value="free_and_conditional" selected>Free + Conditional</option>
+            <option value="free_only" selected>Free Parking While Charging Only</option>
+            <option value="free_and_conditional">Free + Conditional (Max Stay)</option>
             <option value="all">Show All (incl. Paid)</option>
           </select>
         </div>
