@@ -91,14 +91,16 @@ export function classifyParking(params: {
     };
   }
 
-  // On-street London networks (Ubitricity, Source London, Connected Kerb, Char.gy)
+  // On-street London networks (Ubitricity, Source London, Connected Kerb, Char.gy, Total Energies, Shell Recharge)
   if (
-    /\b(ubitricity|char\.?gy|source london|connected kerb|believ|trojan)\b/i.test(combined) &&
+    /\b(ubitricity|char\.?gy|source london|connected kerb|believ|trojan|total\s*energies|shell recharge)\b/i.test(
+      combined
+    ) &&
     fee !== "yes"
   ) {
     return {
       status: "free_while_charging",
-      reason: "On-street London bay (check local borough bay signage)",
+      reason: "On-street London EV bay / lamp-column network (check local borough bay signage)",
     };
   }
 

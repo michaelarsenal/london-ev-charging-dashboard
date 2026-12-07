@@ -9,6 +9,12 @@ test("classifyParking identifies free while charging vs paid car parks", () => {
   });
   assert.equal(freeBay.status, "free_while_charging");
 
+  const totalEnergies = classifyParking({
+    name: "Phillimore Gardens",
+    operator: "Total Energies (UK)",
+  });
+  assert.equal(totalEnergies.status, "free_while_charging");
+
   const paidPark = classifyParking({
     name: "NCP Soho Brewer Street",
     comments: "Car park fee applies in addition to charging",
