@@ -4,6 +4,8 @@ export type ParkingStatus =
   | "paid_parking"
   | "unknown";
 
+export type OperationalStatus = "operational" | "offline" | "unknown";
+
 export interface ConnectorInfo {
   type: string;
   powerKw: number | null;
@@ -19,6 +21,10 @@ export interface ChargerStation {
   lon: number;
   distanceKm: number;
   maxPowerKw: number | null;
+  totalConnectors: number;
+  inUseConnectors: number | null;
+  operationalStatus: OperationalStatus;
+  statusLabel: string;
   connectors: ConnectorInfo[];
   usageCost: string | null;
   parkingStatus: ParkingStatus;

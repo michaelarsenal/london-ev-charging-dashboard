@@ -123,6 +123,8 @@ export async function fetchOverpassChargers(params: {
       comments: [tags.description, tags.note].filter(Boolean).join(" "),
     });
 
+    const totalConnectors = connectors.reduce((sum, c) => sum + c.quantity, 0) || 1;
+
     stations.push({
       id: `osm-${el.type}-${el.id}`,
       name,
@@ -132,6 +134,10 @@ export async function fetchOverpassChargers(params: {
       lon,
       distanceKm: haversineKm(params.lat, params.lon, lat, lon),
       maxPowerKw,
+      totalConnectors,
+      inUseConnectors: null,
+      operationalStatus: "unknown",
+      statusLabel: "Live status via OCPI not published",
       connectors,
       usageCost: tags.charge || null,
       parkingStatus: classified.status,

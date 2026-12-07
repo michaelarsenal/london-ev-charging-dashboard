@@ -30,18 +30,30 @@ export async function fetchOcmChargers(params: {
     const name = addr.Title || operator;
 
     let maxPowerKw: number | null = null;
+    let totalConnectors = 0;
     const connectors: ConnectorInfo[] = [];
     for (const conn of poi.Connections ?? []) {
       const kw = typeof conn.PowerKW === "number" ? conn.PowerKW : null;
       if (kw !== null && (maxPowerKw === null || kw > maxKwOrZero(maxPowerKw))) {
         maxPowerKw = kw;
       }
+      const qty = typeof conn.Quantity === "number" && conn.Quantity > 0 ? conn.Quantity : 1;
+      totalConnectors += qty;
       connectors.push({
         type: conn.ConnectionType?.Title || "EV Connector",
         powerKw: kw,
-        quantity: typeof conn.Quantity === "number" ? conn.Quantity : 1,
+        quantity: qty,
       });
     }
+    if (totalConnectors === 0 && typeof poi.NumberOfPoints === "number" && poi.NumberOfPoints > 0) {
+      totalConnectors = poi.NumberOfPoints;
+    }
+    if (totalConnectors === 0) totalConnectors = 1;
+
+    const isOp = poi.StatusType?.IsOperational;
+    const operationalStatus =
+      isOp === true ? "operational" : isOp === false ? "offline" : "unknown";
+    const statusLabel = poi.StatusType?.Title || (isOp === true ? "Operational" : "Status Unknown");
 
     const comments = [addr.AccessComments, poi.GeneralComments].filter(Boolean).join(" ");
     const classified = classifyParking({
@@ -60,6 +72,10 @@ export async function fetchOcmChargers(params: {
       lon: addr.Longitude,
       distanceKm: haversineKm(params.lat, params.lon, addr.Latitude, addr.Longitude),
       maxPowerKw,
+      totalConnectors,
+      inUseConnectors: null,
+      operationalStatus,
+      statusLabel,
       connectors,
       usageCost: poi.UsageCost || null,
       parkingStatus: classified.status,

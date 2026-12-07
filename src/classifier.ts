@@ -91,9 +91,9 @@ export function classifyParking(params: {
     };
   }
 
-  // On-street London networks (Ubitricity, Source London, Connected Kerb, Char.gy, Total Energies, Shell Recharge)
+  // On-street London networks (Ubitricity, Source London, Connected Kerb, Char.gy, Total Energies, Shell Recharge, Qwello, Zest, Blink, Mer, GeniePoint)
   if (
-    /\b(ubitricity|char\.?gy|source london|connected kerb|believ|trojan|total\s*energies|shell recharge)\b/i.test(
+    /\b(ubitricity|char\.?gy|source london|connected kerb|believ|trojan|total\s*energies|shell recharge|qwello|zest|blink|eb charging|mer|geniepoint)\b/i.test(
       combined
     ) &&
     fee !== "yes"

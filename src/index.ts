@@ -23,6 +23,13 @@ function mergeStations(osmList: ChargerStation[], ocmList: ChargerStation[]): Ch
       nearby.source = "ocm+osm";
       if (!nearby.usageCost && ocm.usageCost) nearby.usageCost = ocm.usageCost;
       if (!nearby.accessNotes && ocm.accessNotes) nearby.accessNotes = ocm.accessNotes;
+      if (ocm.totalConnectors > nearby.totalConnectors) {
+        nearby.totalConnectors = ocm.totalConnectors;
+      }
+      if (ocm.operationalStatus !== "unknown") {
+        nearby.operationalStatus = ocm.operationalStatus;
+        nearby.statusLabel = ocm.statusLabel;
+      }
       if (nearby.parkingStatus === "unknown" && ocm.parkingStatus !== "unknown") {
         nearby.parkingStatus = ocm.parkingStatus;
         nearby.parkingReason = ocm.parkingReason;

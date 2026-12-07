@@ -20,6 +20,7 @@ export function renderHtml(): string {
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0b1120" />
   <link rel="manifest" href="/manifest.json" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <title>London EV Charging — Free Parking Finder</title>
   <style>
     :root {
@@ -87,6 +88,11 @@ export function renderHtml(): string {
     }
     .stat-val { font-size: 1.25rem; font-weight: 700; }
     .stat-lbl { font-size: 0.75rem; color: var(--muted); }
+    #map {
+      height: 340px; width: 100%; border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 16px;
+      background: var(--surface);
+    }
     .list { display: flex; flex-direction: column; gap: 12px; }
     .charger-card {
       background: var(--surface); border: 1px solid var(--border);
@@ -98,8 +104,9 @@ export function renderHtml(): string {
     }
     .charger-name { font-size: 1.02rem; font-weight: 700; }
     .meta { color: var(--muted); font-size: 0.84rem; margin-top: 2px; }
+    .badges-col { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
     .badge {
-      padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap;
+      padding: 4px 10px; border-radius: 999px; font-size: 0.74rem; font-weight: 700; white-space: nowrap;
     }
     .b-free { background: rgba(34,197,94,0.16); color: #4ade80; border: 1px solid rgba(34,197,94,0.4); }
     .b-cond { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
@@ -110,9 +117,9 @@ export function renderHtml(): string {
       background: var(--surface-2); border: 1px solid var(--border);
       border-radius: 6px; padding: 3px 8px; font-size: 0.78rem;
     }
-    .nav-links { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    .nav-links { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
     .nav-links a {
-      color: var(--accent); text-decoration: none; font-size: 0.82rem; font-weight: 600;
+      color: var(--accent); text-decoration: none; font-size: 0.8rem; font-weight: 600;
       padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(56,189,248,0.35);
       background: rgba(56,189,248,0.08);
     }
@@ -132,7 +139,7 @@ export function renderHtml(): string {
       <form id="searchForm" class="search-grid">
         <div>
           <label for="location">London Postcode or Area</label>
-          <input id="location" value="Soho" placeholder="e.g. SW1A 1AA, E14, Camden, Soho" required />
+          <input id="location" value="Soho" placeholder="e.g. W8 7QF, SW1A 1AA, Camden" required />
         </div>
         <div>
           <label for="radiusKm">Radius</label>
@@ -175,16 +182,81 @@ export function renderHtml(): string {
     </div>
 
     <div id="summaryStrip" class="summary-strip"></div>
+    <div id="map"></div>
     <div id="resultsMeta" class="subtitle" style="margin-bottom:10px;"></div>
     <div id="resultsList" class="list"></div>
   </div>
 
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
+    let map = null;
+    let markerLayer = null;
+
     function badgeFor(status) {
-      if (status === "free_while_charging") return ["b-free", "NO PARKING FEE"];
-      if (status === "conditional") return ["b-cond", "CONDITIONAL / MAX STAY"];
-      if (status === "paid_parking") return ["b-paid", "PAID PARKING"];
-      return ["b-unk", "VERIFY SIGNAGE"];
+      if (status === "free_while_charging") return ["b-free", "NO PARKING FEE", "#22c55e"];
+      if (status === "conditional") return ["b-cond", "CONDITIONAL / MAX STAY", "#f59e0b"];
+      if (status === "paid_parking") return ["b-paid", "PAID PARKING", "#ef4444"];
+      return ["b-unk", "VERIFY SIGNAGE", "#94a3b8"];
+    }
+
+    function statusBadgeFor(s) {
+      const countTxt = s.totalConnectors + " connector" + (s.totalConnectors === 1 ? "" : "s");
+      const inUseTxt = s.inUseConnectors !== null && s.inUseConnectors !== undefined
+        ? " · " + s.inUseConnectors + " in use"
+        : "";
+      if (s.operationalStatus === "operational") {
+        return ["b-free", countTxt + inUseTxt + " · Operational"];
+      }
+      if (s.operationalStatus === "offline") {
+        return ["b-paid", countTxt + " · Offline"];
+      }
+      return ["b-unk", countTxt + " · Live use N/A"];
+    }
+
+    function linksFor(s) {
+      return {
+        gmaps: "https://www.google.com/maps/search/?api=1&query=" + s.lat + "," + s.lon,
+        waze: "https://waze.com/ul?ll=" + s.lat + "%2C" + s.lon + "&navigate=yes",
+        electroverse: "https://electroverse.com/map?lat=" + s.lat + "&lng=" + s.lon + "&zoom=17",
+        parkopedia: "https://en.parkopedia.co.uk/parking/locations/?lat=" + s.lat + "&lng=" + s.lon
+      };
+    }
+
+    function updateMap(center, stations) {
+      if (typeof L === "undefined") return;
+      if (!map) {
+        map = L.map("map").setView([center.lat, center.lon], 14);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap contributors",
+          maxZoom: 19
+        }).addTo(map);
+        markerLayer = L.layerGroup().addTo(map);
+      } else {
+        map.setView([center.lat, center.lon], 14);
+        markerLayer.clearLayers();
+      }
+
+      for (const s of stations) {
+        const [, , color] = badgeFor(s.parkingStatus);
+        const l = linksFor(s);
+        const marker = L.circleMarker([s.lat, s.lon], {
+          radius: 8,
+          fillColor: color,
+          color: "#0b1120",
+          weight: 2,
+          opacity: 1,
+          fillOpacity: 0.9
+        });
+        marker.bindPopup(
+          "<strong>" + s.name + "</strong><br/>" +
+          s.operator + " (" + s.totalConnectors + " connectors)<br/>" +
+          s.parkingReason + "<br/>" +
+          '<a href="' + l.electroverse + '" target="_blank">Electroverse</a> · ' +
+          '<a href="' + l.parkopedia + '" target="_blank">Parkopedia</a> · ' +
+          '<a href="' + l.gmaps + '" target="_blank">Maps</a>'
+        );
+        marker.addTo(markerLayer);
+      }
     }
 
     async function runSearch(e) {
@@ -213,22 +285,25 @@ export function renderHtml(): string {
         '<div class="stat-box"><div class="stat-val" style="color:#f87171">' + (c.paid_parking || 0) + '</div><div class="stat-lbl">Paid Car Parks</div></div>' +
         '<div class="stat-box"><div class="stat-val">' + (c.unknown || 0) + '</div><div class="stat-lbl">Verify Signage</div></div>';
 
+      const stations = data.stations || [];
+      if (data.center) updateMap(data.center, stations);
+
       document.getElementById("resultsMeta").textContent =
-        "Showing " + (data.stations || []).length + " charger(s) near " + (data.resolvedLabel || location) + " (" + radiusKm + " km radius)";
+        "Showing " + stations.length + " charger(s) near " + (data.resolvedLabel || location) + " (" + radiusKm + " km radius)";
 
       const list = document.getElementById("resultsList");
-      if (!data.stations || data.stations.length === 0) {
+      if (stations.length === 0) {
         list.innerHTML = '<div class="card subtitle">No matching chargers found. Try widening the radius or changing Parking Filter to "Show All".</div>';
         return;
       }
 
-      list.innerHTML = data.stations.map(s => {
+      list.innerHTML = stations.map(s => {
         const [bCls, bTxt] = badgeFor(s.parkingStatus);
+        const [stCls, stTxt] = statusBadgeFor(s);
         const conns = (s.connectors || []).map(cn =>
           '<span class="chip">' + cn.quantity + 'x ' + cn.type + (cn.powerKw ? ' · ' + cn.powerKw + ' kW' : '') + '</span>'
         ).join("");
-        const gmaps = "https://www.google.com/maps/search/?api=1&query=" + s.lat + "," + s.lon;
-        const waze = "https://waze.com/ul?ll=" + s.lat + "%2C" + s.lon + "&navigate=yes";
+        const l = linksFor(s);
 
         return '<div class="charger-card">' +
           '<div class="top-row">' +
@@ -236,13 +311,18 @@ export function renderHtml(): string {
               '<div class="charger-name">' + s.name + '</div>' +
               '<div class="meta">' + s.operator + ' · ' + s.address + ' · <strong>' + s.distanceKm.toFixed(2) + ' km</strong></div>' +
             '</div>' +
-            '<span class="badge ' + bCls + '">' + bTxt + '</span>' +
+            '<div class="badges-col">' +
+              '<span class="badge ' + stCls + '">' + stTxt + '</span>' +
+              '<span class="badge ' + bCls + '">' + bTxt + '</span>' +
+            '</div>' +
           '</div>' +
           '<div class="chips">' + conns + (s.usageCost ? '<span class="chip">Tariff: ' + s.usageCost + '</span>' : '') + '</div>' +
           '<div class="meta">' + s.parkingReason + (s.accessNotes ? ' — ' + s.accessNotes : '') + '</div>' +
           '<div class="nav-links">' +
-            '<a href="' + gmaps + '" target="_blank" rel="noopener">Google Maps</a>' +
-            '<a href="' + waze + '" target="_blank" rel="noopener">Waze</a>' +
+            '<a href="' + l.electroverse + '" target="_blank" rel="noopener">Electroverse Map</a>' +
+            '<a href="' + l.parkopedia + '" target="_blank" rel="noopener">Parkopedia</a>' +
+            '<a href="' + l.gmaps + '" target="_blank" rel="noopener">Google Maps</a>' +
+            '<a href="' + l.waze + '" target="_blank" rel="noopener">Waze</a>' +
           '</div>' +
         '</div>';
       }).join("");
