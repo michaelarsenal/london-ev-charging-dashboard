@@ -46,22 +46,14 @@ export async function fetchOverpassChargers(params: {
   radiusKm: number;
 }): Promise<ChargerStation[]> {
   const radiusM = Math.min(10000, Math.max(250, Math.round(params.radiusKm * 1000)));
-  const query = `[out:json][timeout:18];(node["amenity"="charging_station"](around:${radiusM},${params.lat},${params.lon});way["amenity"="charging_station"](around:${radiusM},${params.lat},${params.lon}););out center tags 200;`;
+  const query = `[out:json][timeout:15];(node["amenity"="charging_station"](around:${radiusM},${params.lat},${params.lon});way["amenity"="charging_station"](around:${radiusM},${params.lat},${params.lon}););out center tags 200;`;
 
-  const res = await fetch("https://overpass-api.de/api/interpreter", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      "User-Agent": "london-ev-charging-dashboard/0.1",
-    },
-    body: `data=${encodeURIComponent(query)}`,
-  });
+  const endpoints = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+  ];
 
-  if (!res.ok) {
-    throw new Error(`Overpass API error (${res.status})`);
-  }
-
-  const json = (await res.json()) as {
+  let json: {
     elements?: Array<{
       id: number;
       type: string;
@@ -70,7 +62,38 @@ export async function fetchOverpassChargers(params: {
       center?: { lat: number; lon: number };
       tags?: Record<string, string>;
     }>;
-  };
+  } | null = null;
+  let lastErr = "Overpass API unavailable";
+
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": "london-ev-charging-dashboard/0.1",
+        },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+      if (!res.ok) {
+        lastErr = `Overpass ${endpoint} returned ${res.status}`;
+        continue;
+      }
+      const text = await res.text();
+      if (!text.trim().startsWith("{")) {
+        lastErr = `Overpass ${endpoint} returned non-JSON`;
+        continue;
+      }
+      json = JSON.parse(text);
+      break;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  if (!json) {
+    throw new Error(lastErr);
+  }
 
   const stations: ChargerStation[] = [];
   for (const el of json.elements ?? []) {
