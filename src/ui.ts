@@ -1,0 +1,256 @@
+export const MANIFEST_JSON = JSON.stringify(
+  {
+    name: "London EV Charging & Free Parking",
+    short_name: "LondonEV",
+    description: "Find London EV chargers with no parking fees while charging.",
+    start_url: "/",
+    display: "standalone",
+    background_color: "#0b1120",
+    theme_color: "#0b1120",
+  },
+  null,
+  2
+);
+
+export function renderHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="manifest" href="/manifest.json" />
+  <title>London EV Charging — Free Parking Finder</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container { max-width: 1120px; margin: 0 auto; padding: 20px 16px 56px; }
+    header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; margin-bottom: 18px;
+    }
+    h1 { font-size: 1.38rem; margin: 0; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.86rem; margin-top: 2px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+      border-radius: 999px; font-size: 0.76rem; font-weight: 600;
+      background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .pill.live { color: var(--green); border-color: rgba(34,197,94,0.4); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+    }
+    .search-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+      gap: 12px; align-items: end;
+    }
+    label {
+      display: block; font-size: 0.72rem; font-weight: 600; color: var(--muted);
+      margin-bottom: 5px; text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    input, select {
+      width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); font-size: 0.9rem;
+    }
+    button {
+      cursor: pointer; border: none; border-radius: 8px; padding: 10px 14px;
+      font-size: 0.88rem; font-weight: 600; transition: opacity 0.15s;
+    }
+    button:hover { opacity: 0.9; }
+    .btn-primary { background: var(--accent); color: #082f49; }
+    .summary-strip {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px; margin-bottom: 16px;
+    }
+    .stat-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px;
+    }
+    .stat-val { font-size: 1.25rem; font-weight: 700; }
+    .stat-lbl { font-size: 0.75rem; color: var(--muted); }
+    .list { display: flex; flex-direction: column; gap: 12px; }
+    .charger-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 14px 16px;
+    }
+    .top-row {
+      display: flex; flex-wrap: wrap; justify-content: space-between;
+      align-items: flex-start; gap: 10px; margin-bottom: 8px;
+    }
+    .charger-name { font-size: 1.02rem; font-weight: 700; }
+    .meta { color: var(--muted); font-size: 0.84rem; margin-top: 2px; }
+    .badge {
+      padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 700; white-space: nowrap;
+    }
+    .b-free { background: rgba(34,197,94,0.16); color: #4ade80; border: 1px solid rgba(34,197,94,0.4); }
+    .b-cond { background: rgba(245,158,11,0.16); color: #fbbf24; border: 1px solid rgba(245,158,11,0.4); }
+    .b-paid { background: rgba(239,68,68,0.16); color: #f87171; border: 1px solid rgba(239,68,68,0.4); }
+    .b-unk { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+    .chip {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 6px; padding: 3px 8px; font-size: 0.78rem;
+    }
+    .nav-links { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    .nav-links a {
+      color: var(--accent); text-decoration: none; font-size: 0.82rem; font-weight: 600;
+      padding: 5px 10px; border-radius: 6px; border: 1px solid rgba(56,189,248,0.35);
+      background: rgba(56,189,248,0.08);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>London EV Charging — Free Parking Finder</h1>
+        <div class="subtitle">Find London chargers with no parking fees while charging (OpenStreetMap + Postcodes.io + OCM)</div>
+      </div>
+      <div id="sourceBadge" class="pill live">LIVE DATA</div>
+    </header>
+
+    <div class="card">
+      <form id="searchForm" class="search-grid">
+        <div>
+          <label for="location">London Postcode or Area</label>
+          <input id="location" value="Soho" placeholder="e.g. SW1A 1AA, E14, Camden, Soho" required />
+        </div>
+        <div>
+          <label for="radiusKm">Radius</label>
+          <select id="radiusKm">
+            <option value="0.5">0.5 km</option>
+            <option value="1" selected>1.0 km</option>
+            <option value="2">2.0 km</option>
+            <option value="5">5.0 km</option>
+          </select>
+        </div>
+        <div>
+          <label for="minKw">Min Power</label>
+          <select id="minKw">
+            <option value="0">Any speed</option>
+            <option value="7">7 kW+</option>
+            <option value="22">22 kW+</option>
+            <option value="50">50 kW+ (Rapid)</option>
+          </select>
+        </div>
+        <div>
+          <label for="connector">Connector</label>
+          <select id="connector">
+            <option value="">Any connector</option>
+            <option value="CCS">CCS</option>
+            <option value="Type 2">Type 2</option>
+          </select>
+        </div>
+        <div>
+          <label for="parkingFilter">Parking Filter</label>
+          <select id="parkingFilter">
+            <option value="free_only">No Parking Fee Only</option>
+            <option value="free_and_conditional" selected>Free + Conditional</option>
+            <option value="all">Show All (incl. Paid)</option>
+          </select>
+        </div>
+        <div>
+          <button type="submit" class="btn-primary" style="width:100%">Search London</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="summaryStrip" class="summary-strip"></div>
+    <div id="resultsMeta" class="subtitle" style="margin-bottom:10px;"></div>
+    <div id="resultsList" class="list"></div>
+  </div>
+
+  <script>
+    function badgeFor(status) {
+      if (status === "free_while_charging") return ["b-free", "NO PARKING FEE"];
+      if (status === "conditional") return ["b-cond", "CONDITIONAL / MAX STAY"];
+      if (status === "paid_parking") return ["b-paid", "PAID PARKING"];
+      return ["b-unk", "VERIFY SIGNAGE"];
+    }
+
+    async function runSearch(e) {
+      if (e) e.preventDefault();
+      const location = document.getElementById("location").value;
+      const radiusKm = document.getElementById("radiusKm").value;
+      const minKw = document.getElementById("minKw").value;
+      const connector = document.getElementById("connector").value;
+      const parkingFilter = document.getElementById("parkingFilter").value;
+
+      document.getElementById("resultsList").innerHTML = '<div class="card subtitle">Searching London charge points...</div>';
+
+      const qs = new URLSearchParams({ location, radiusKm, minKw, connector, parkingFilter });
+      const res = await fetch("/api/search?" + qs.toString());
+      const data = await res.json();
+
+      if (data.error) {
+        document.getElementById("resultsList").innerHTML = '<div class="card subtitle">' + data.error + '</div>';
+        return;
+      }
+
+      const c = data.counts || {};
+      document.getElementById("summaryStrip").innerHTML =
+        '<div class="stat-box"><div class="stat-val" style="color:#4ade80">' + (c.free_while_charging || 0) + '</div><div class="stat-lbl">No Parking Fee</div></div>' +
+        '<div class="stat-box"><div class="stat-val" style="color:#fbbf24">' + (c.conditional || 0) + '</div><div class="stat-lbl">Conditional / Max Stay</div></div>' +
+        '<div class="stat-box"><div class="stat-val" style="color:#f87171">' + (c.paid_parking || 0) + '</div><div class="stat-lbl">Paid Car Parks</div></div>' +
+        '<div class="stat-box"><div class="stat-val">' + (c.unknown || 0) + '</div><div class="stat-lbl">Verify Signage</div></div>';
+
+      document.getElementById("resultsMeta").textContent =
+        "Showing " + (data.stations || []).length + " charger(s) near " + (data.resolvedLabel || location) + " (" + radiusKm + " km radius)";
+
+      const list = document.getElementById("resultsList");
+      if (!data.stations || data.stations.length === 0) {
+        list.innerHTML = '<div class="card subtitle">No matching chargers found. Try widening the radius or changing Parking Filter to "Show All".</div>';
+        return;
+      }
+
+      list.innerHTML = data.stations.map(s => {
+        const [bCls, bTxt] = badgeFor(s.parkingStatus);
+        const conns = (s.connectors || []).map(cn =>
+          '<span class="chip">' + cn.quantity + 'x ' + cn.type + (cn.powerKw ? ' · ' + cn.powerKw + ' kW' : '') + '</span>'
+        ).join("");
+        const gmaps = "https://www.google.com/maps/search/?api=1&query=" + s.lat + "," + s.lon;
+        const waze = "https://waze.com/ul?ll=" + s.lat + "%2C" + s.lon + "&navigate=yes";
+
+        return '<div class="charger-card">' +
+          '<div class="top-row">' +
+            '<div>' +
+              '<div class="charger-name">' + s.name + '</div>' +
+              '<div class="meta">' + s.operator + ' · ' + s.address + ' · <strong>' + s.distanceKm.toFixed(2) + ' km</strong></div>' +
+            '</div>' +
+            '<span class="badge ' + bCls + '">' + bTxt + '</span>' +
+          '</div>' +
+          '<div class="chips">' + conns + (s.usageCost ? '<span class="chip">Tariff: ' + s.usageCost + '</span>' : '') + '</div>' +
+          '<div class="meta">' + s.parkingReason + (s.accessNotes ? ' — ' + s.accessNotes : '') + '</div>' +
+          '<div class="nav-links">' +
+            '<a href="' + gmaps + '" target="_blank" rel="noopener">Google Maps</a>' +
+            '<a href="' + waze + '" target="_blank" rel="noopener">Waze</a>' +
+          '</div>' +
+        '</div>';
+      }).join("");
+    }
+
+    document.getElementById("searchForm").addEventListener("submit", runSearch);
+    runSearch();
+  </script>
+</body>
+</html>`;
+}
