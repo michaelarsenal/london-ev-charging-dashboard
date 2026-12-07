@@ -49,6 +49,7 @@ export async function fetchOverpassChargers(params: {
   const query = `[out:json][timeout:15];(node["amenity"="charging_station"](around:${radiusM},${params.lat},${params.lon});way["amenity"="charging_station"](around:${radiusM},${params.lat},${params.lon}););out center tags 200;`;
 
   const endpoints = [
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
   ];
