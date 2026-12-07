@@ -99,11 +99,11 @@ export async function enrichWithTomTomAvailability(params: {
         if (!cur) continue;
         total += c.total ?? 0;
         available += cur.available ?? 0;
-        occupied += (cur.occupied ?? 0) + (cur.reserved ?? 0);
+        occupied += (cur.occupied ?? 0) + (cur.reserved ?? 0) + (cur.outOfService ?? 0);
         outOfService += cur.outOfService ?? 0;
       }
 
-      if (total > 0 && available + occupied + outOfService > 0) {
+      if (total > 0 && available + occupied > 0) {
         station.totalConnectors = total;
         station.inUseConnectors = occupied;
         if (outOfService >= total) {
@@ -111,7 +111,7 @@ export async function enrichWithTomTomAvailability(params: {
           station.statusLabel = "Out of Service";
         } else {
           station.operationalStatus = "operational";
-          station.statusLabel = `${available} available / ${occupied} in use`;
+          station.statusLabel = `${available} available / ${occupied} unavailable`;
         }
       }
     })

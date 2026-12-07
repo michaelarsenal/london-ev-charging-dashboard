@@ -269,18 +269,34 @@ export function renderHtml(): string {
       return ["b-unk", "VERIFY SIGNAGE", "#94a3b8"];
     }
 
-    function statusBadgeFor(s) {
-      const countTxt = s.totalConnectors + " connector" + (s.totalConnectors === 1 ? "" : "s");
-      const inUseTxt = s.inUseConnectors !== null && s.inUseConnectors !== undefined
-        ? " · " + s.inUseConnectors + " in use"
-        : "";
-      if (s.operationalStatus === "operational") {
-        return ["b-free", countTxt + inUseTxt + " · Operational"];
-      }
+    function availabilityVisualFor(s) {
+      const total = Math.max(1, s.totalConnectors || 1);
+      const hasLive = s.inUseConnectors !== null && s.inUseConnectors !== undefined;
+      const avail = hasLive ? Math.max(0, total - s.inUseConnectors) : null;
+
       if (s.operationalStatus === "offline") {
-        return ["b-paid", countTxt + " · Offline"];
+        return { hasLive, total, avail: 0, badgeCls: "b-paid", pinColor: "#ef4444", stateText: "Offline" };
       }
-      return ["b-unk", countTxt + " · Live use N/A"];
+      if (hasLive) {
+        const ratio = avail / total;
+        if (avail === 0) {
+          return { hasLive, total, avail, badgeCls: "b-paid", pinColor: "#ef4444", stateText: "Unavailable" };
+        }
+        if (ratio >= 0.5) {
+          return { hasLive, total, avail, badgeCls: "b-free", pinColor: "#22c55e", stateText: "Available" };
+        }
+        return { hasLive, total, avail, badgeCls: "b-cond", pinColor: "#f59e0b", stateText: "Limited" };
+      }
+      return { hasLive: false, total, avail: null, badgeCls: "b-unk", pinColor: "#94a3b8", stateText: "Live use N/A" };
+    }
+
+    function statusBadgeFor(s) {
+      const v = availabilityVisualFor(s);
+      const countTxt = v.total + " connector" + (v.total === 1 ? "" : "s");
+      if (v.hasLive) {
+        return [v.badgeCls, v.avail + "/" + v.total + " available · " + v.stateText];
+      }
+      return [v.badgeCls, countTxt + " · " + v.stateText];
     }
 
     function parkopediaUrl(s) {
@@ -426,11 +442,12 @@ export function renderHtml(): string {
       }
 
       for (const s of stations) {
-        const [, , color] = badgeFor(s.parkingStatus);
         const l = linksFor(s);
-        const hasLive = s.inUseConnectors !== null && s.inUseConnectors !== undefined;
-        const avail = hasLive ? Math.max(0, s.totalConnectors - s.inUseConnectors) : null;
-        const pinText = hasLive ? (avail + "/" + s.totalConnectors) : String(s.totalConnectors);
+        const v = availabilityVisualFor(s);
+        const color = v.pinColor;
+        const hasLive = v.hasLive;
+        const avail = v.avail;
+        const pinText = hasLive ? (avail + "/" + v.total) : String(v.total);
         const size = hasLive ? 32 : 26;
 
         const icon = L.divIcon({
