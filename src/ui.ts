@@ -146,7 +146,8 @@ export function renderHtml(): string {
       <form id="searchForm" class="search-grid">
         <div>
           <label for="location">London Postcode or Area</label>
-          <input id="location" value="Soho" placeholder="e.g. W8 7QF, SW1A 1AA, Camden" required />
+          <input id="location" list="recentLocations" value="Soho" placeholder="e.g. W8 7QF, SW1A 1AA, Camden" required />
+          <datalist id="recentLocations"></datalist>
         </div>
         <div>
           <label for="radiusKm">Radius</label>
@@ -220,12 +221,18 @@ export function renderHtml(): string {
       return ["b-unk", countTxt + " · Live use N/A"];
     }
 
-    function parkopediaSlug(s) {
-      const text = (s.address || s.name || "london")
+    function parkopediaUrl(s) {
+      const addr = String(s.address || s.name || "");
+      const pcMatch = addr.match(/\b([A-Za-z]{1,2}\d[A-Za-z\d]?)\s*\d[A-Za-z]{2}\b/);
+      const outcode = pcMatch ? pcMatch[1].toLowerCase() : null;
+      const firstPart = (addr.split(",")[0] || s.name || "london")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "_")
         .replace(/^_+|_+$/g, "");
-      return text + "_united_kingdom";
+      if (outcode && firstPart) {
+        return "https://en.parkopedia.co.uk/parking/meter/" + firstPart + "/" + outcode + "/london/";
+      }
+      return "https://en.parkopedia.co.uk/parking/locations/" + (firstPart || "london") + "_london_united_kingdom/?country=uk";
     }
 
     function linksFor(s) {
@@ -233,8 +240,42 @@ export function renderHtml(): string {
         gmaps: "https://www.google.com/maps/search/?api=1&query=" + s.lat + "," + s.lon,
         waze: "https://waze.com/ul?ll=" + s.lat + "%2C" + s.lon + "&navigate=yes",
         electroverse: "https://electroverse.com/map?lat=" + s.lat + "&lng=" + s.lon + "&zoom=18",
-        parkopedia: "https://en.parkopedia.co.uk/parking/locations/" + parkopediaSlug(s) + "/?country=uk"
+        parkopedia: parkopediaUrl(s)
       };
+    }
+
+    const STORAGE_LAST_KEY = "londonEvLastSearch";
+    const STORAGE_HISTORY_KEY = "londonEvRecentLocations";
+
+    function saveSearchState(state) {
+      try {
+        localStorage.setItem(STORAGE_LAST_KEY, JSON.stringify(state));
+        const hist = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || "[]");
+        const next = [state.location, ...hist.filter(x => x.toLowerCase() !== state.location.toLowerCase())].slice(0, 10);
+        localStorage.setItem(STORAGE_HISTORY_KEY, JSON.stringify(next));
+        renderRecentDatalist(next);
+      } catch {}
+    }
+
+    function renderRecentDatalist(items) {
+      const dl = document.getElementById("recentLocations");
+      if (!dl) return;
+      dl.innerHTML = items.map(item => '<option value="' + item.replace(/"/g, "&quot;") + '"></option>').join("");
+    }
+
+    function restoreSearchState() {
+      try {
+        const hist = JSON.parse(localStorage.getItem(STORAGE_HISTORY_KEY) || "[]");
+        renderRecentDatalist(hist);
+        const saved = JSON.parse(localStorage.getItem(STORAGE_LAST_KEY) || "null");
+        if (saved && saved.location) {
+          document.getElementById("location").value = saved.location;
+          if (saved.radiusKm) document.getElementById("radiusKm").value = saved.radiusKm;
+          if (saved.minKw) document.getElementById("minKw").value = saved.minKw;
+          if (saved.connector !== undefined) document.getElementById("connector").value = saved.connector;
+          if (saved.parkingFilter) document.getElementById("parkingFilter").value = saved.parkingFilter;
+        }
+      } catch {}
     }
 
     function copyFromBtn(btn) {
@@ -299,6 +340,7 @@ export function renderHtml(): string {
       const connector = document.getElementById("connector").value;
       const parkingFilter = document.getElementById("parkingFilter").value;
 
+      saveSearchState({ location, radiusKm, minKw, connector, parkingFilter });
       document.getElementById("resultsList").innerHTML = '<div class="card subtitle">Searching London charge points...</div>';
 
       const qs = new URLSearchParams({ location, radiusKm, minKw, connector, parkingFilter });
@@ -362,6 +404,7 @@ export function renderHtml(): string {
     }
 
     document.getElementById("searchForm").addEventListener("submit", runSearch);
+    restoreSearchState();
     runSearch();
   </script>
 </body>
